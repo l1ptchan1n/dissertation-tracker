@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Трекер диссертации (Облако)</title>
+<style>
+:root{
+  --bg:#06111c;--card:rgba(17,24,34,0.88);--card2:rgba(26,35,48,0.86);
+  --text:#e6edf3;--muted:#8b9bb0;--border:rgba(56,78,102,0.65);
+  --primary:#d4a574;--primary-h:#e0b98a;--teal:#4a7c82;--cyan:#00e5df;
+  --terracotta:#b85c38;--success:#7fb069;--warning:#e6a65c;--danger:#d16b58;
+  --info:#5ba8c9;--radius:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  background:var(--bg);color:var(--text);line-height:1.5;padding:24px;min-height:100vh;
+  position:relative;overflow-x:hidden;
+}
+#bg-terrain{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;display:block}
+.bg-vignette{
+  position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(ellipse at 50% 40%, transparent 30%, rgba(4,10,18,0.65) 100%),
+    linear-gradient(180deg, rgba(4,10,18,0.55) 0%, transparent 18%, transparent 80%, rgba(4,10,18,0.75) 100%);
+}
+.container{max-width:1000px;margin:0 auto;position:relative;z-index:1}
+[contenteditable]:focus{outline:none;background:rgba(0,229,223,.14);border-radius:4px}
+[contenteditable]:hover{background:rgba(0,229,223,.07);border-radius:4px}
+
+header{
+  background:var(--card);border-radius:var(--radius);padding:0;overflow:hidden;
+  box-shadow:0 10px 30px rgba(0,0,0,.55), 0 0 0 1px rgba(0,229,223,.08);
+  margin-bottom:16px;border:1px solid var(--border);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);position:relative;
+}
+.header-mountains{display:block;width:100%;height:160px}
+.header-body{padding:20px 24px 24px}
+.header-top{display:flex;justify-content:space-between;align-items:start;gap:16px;flex-wrap:wrap}
+h1{font-size:20px;font-weight:600;margin-bottom:4px;color:var(--primary-h)}
+.meta{display:flex;gap:16px;color:var(--muted);font-size:13px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.meta b{color:var(--text);font-weight:500}
+.meta input[type=date]{padding:4px 8px;font-size:13px;border:1px solid var(--border);border-radius:6px;background:rgba(10,16,24,0.8);color:var(--text)}
+.progress-wrap{min-width:220px;flex:1;max-width:300px}
+.progress-label{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px}
+.progress-bar{height:14px;background:rgba(10,16,24,0.8);border-radius:999px;overflow:hidden;border:1px solid var(--border);position:relative}
+.progress-fill{
+  height:100%;border-radius:999px;transition:width .4s;
+  background:linear-gradient(90deg,#006d77,#00b4c8,#00e5df,#d4a574);
+  box-shadow:0 0 14px rgba(0,229,223,.45) inset;position:relative;
+}
+.progress-fill::after{content:'⛰';position:absolute;right:-8px;top:-6px;font-size:18px;filter:drop-shadow(0 0 4px rgba(0,229,223,.8))}
+.toolbar{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.role-toggle{display:flex;gap:0;border:1px solid var(--border);border-radius:8px;overflow:hidden;width:fit-content;background:rgba(10,16,24,0.55)}
+.role-btn{padding:6px 14px;background:transparent;color:var(--muted);border:none;cursor:pointer;font-size:13px;border-radius:0;font-weight:500;font-family:inherit}
+.role-btn:hover{background:rgba(0,229,223,.1);color:var(--text)}
+.role-btn.active{background:var(--primary);color:#0d1117;font-weight:600}
+.sync-status{
+  display:inline-flex;align-items:center;gap:6px;padding:5px 10px;
+  border-radius:999px;font-size:11px;font-weight:500;
+  background:rgba(10,16,24,0.75);border:1px solid var(--border);color:var(--muted);
+}
+.sync-status .dot{width:7px;height:7px;border-radius:50%;background:var(--muted)}
+.sync-status.ok .dot{background:#2ecc71;box-shadow:0 0 6px #2ecc71}
+.sync-status.syncing .dot{background:#f1c40f;animation:pulse 0.8s infinite}
+.sync-status.err .dot{background:#e74c3c}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
+.refresh-btn{padding:5px 10px;font-size:12px;font-family:inherit;background:rgba(10,16,24,0.75);color:var(--cyan);border:1px solid rgba(0,229,223,.35);border-radius:999px;cursor:pointer;font-weight:500}
+.refresh-btn:hover{background:rgba(0,229,223,.12)}
+
+.tabs{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+.tab{padding:10px 16px;background:var(--card);border:1px solid var(--border);border-radius:999px;cursor:pointer;font-size:14px;color:var(--muted);transition:all .15s;font-family:inherit;backdrop-filter:blur(6px)}
+.tab:hover{color:var(--text);border-color:var(--cyan)}
+.tab.active{background:var(--primary);color:#0d1117;border-color:var(--primary);font-weight:600}
+
+.panel{display:none;animation:fade .2s}
+.panel.active{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.card{background:var(--card);border-radius:var(--radius);padding:20px;box-shadow:0 4px 16px rgba(0,0,0,.45);border:1px solid var(--border);backdrop-filter:blur(8px)}
+.card + .card{margin-top:16px}
+.card h2{font-size:15px;font-weight:600;margin-bottom:16px;color:var(--primary-h);display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);position:relative}
+.card h2 svg{flex-shrink:0;color:var(--primary)}
+
+.form-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+input,select,textarea{font-family:inherit;font-size:14px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:rgba(10,16,24,0.78);color:var(--text);outline:none;transition:border .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,229,223,.12)}
+input,textarea{flex:1;min-width:140px}
+select{flex:0 0 auto;cursor:pointer}
+select option{background:#111822;color:var(--text)}
+textarea{resize:vertical;min-height:60px;width:100%}
+button{font-family:inherit;font-size:14px;padding:9px 16px;border:none;border-radius:8px;background:var(--primary);color:#0d1117;cursor:pointer;font-weight:600;transition:background .15s}
+button:hover{background:var(--primary-h)}
+button.ghost{background:transparent;color:var(--muted);border:1px solid var(--border);font-weight:500}
+button.ghost:hover{background:rgba(0,229,223,.1);color:var(--text)}
+button.danger{background:transparent;color:var(--danger);padding:6px 10px;font-size:16px;line-height:1;font-weight:400}
+button.danger:hover{background:rgba(209,107,88,.22)}
+button.small{font-size:13px;padding:6px 12px}
+
+.list{display:flex;flex-direction:column;gap:10px}
+.item{padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--card2);display:flex;flex-direction:column;gap:10px}
+.item-main{display:flex;align-items:center;gap:12px}
+.item-content{flex:1;min-width:0}
+.item-title{font-size:14px;font-weight:500;word-break:break-word}
+.item-meta{font-size:12px;color:var(--muted);margin-top:2px}
+.item select{font-size:13px;padding:6px 8px}
+.item input[type=checkbox]{width:auto;min-width:auto;flex:0 0 auto;cursor:pointer;accent-color:var(--cyan);height:18px}
+
+.empty-mountain{padding:20px;text-align:center;color:var(--muted);font-size:14px;font-style:italic}
+.empty-mountain svg{display:block;margin:0 auto 8px;width:180px;height:60px;opacity:.55;color:var(--cyan)}
+
+.overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}
+.stat{background:var(--card);border-radius:var(--radius);padding:16px 16px 0;box-shadow:0 4px 14px rgba(0,0,0,.4);border:1px solid var(--border);position:relative;overflow:hidden;backdrop-filter:blur(8px)}
+.stat .num{font-size:24px;font-weight:600;color:var(--primary-h);position:relative;z-index:2}
+.stat .lbl{font-size:12px;color:var(--muted);margin-top:2px;position:relative;z-index:2}
+.stat-mtn{display:block;width:calc(100% + 32px);height:34px;margin:8px -16px 0;opacity:.45;color:var(--cyan)}
+
+.progress-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.progress-row label{font-size:12px;color:var(--muted);white-space:nowrap}
+.progress-row input[type=number]{width:64px;flex:0 0 auto;text-align:center;font-size:13px;padding:5px 6px}
+.progress-mini{height:8px;background:rgba(10,16,24,0.85);border-radius:999px;overflow:hidden;flex:1;min-width:80px;max-width:220px;border:1px solid rgba(48,68,92,.5)}
+.progress-mini-fill{height:100%;background:linear-gradient(90deg,#008b94,#00e5df,#d4a574);border-radius:999px;transition:width .3s}
+
+.priority-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.priority-btn{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;font-size:12px;font-weight:500;background:rgba(10,16,24,0.75);color:var(--muted);border:1px solid var(--border);border-radius:999px;cursor:pointer;transition:all .15s;font-family:inherit}
+.priority-btn:hover{background:var(--card2);color:var(--text)}
+.priority-btn.level-low{color:#c4b8a8;border-color:#6b5f4a}
+.priority-btn.level-medium{color:#d4a574;border-color:#8a6f45}
+.priority-btn.level-high{color:#d99b6f;border-color:#a55e3c}
+.priority-btn.level-critical{color:#ff8e7a;border-color:#9a4432;background:rgba(193,92,74,.18)}
+.priority-other{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(10,16,24,0.75);border:1px solid var(--border);color:var(--muted)}
+.priority-other.level-low{color:#c4b8a8}
+.priority-other.level-medium{color:#d4a574}
+.priority-other.level-high{color:#d99b6f}
+.priority-other.level-critical{color:#ff8e7a}
+.priority-conflict{display:inline-flex;align-items:center;font-size:12px;padding:2px 7px;background:rgba(230,166,92,.18);color:var(--warning);border-radius:999px;cursor:help}
+.priority-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px}
+.priority-item:last-child{border:none}
+.priority-item-title{flex:1;min-width:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.priority-type-badge{font-size:11px;color:var(--muted);padding:2px 7px;background:rgba(10,16,24,0.75);border-radius:6px;border:1px solid var(--border)}
+.priority-item-badges{display:flex;gap:4px;flex-wrap:wrap;flex-shrink:0}
+
+.deadline{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px;gap:12px}
+.deadline:last-child{border:none}
+.deadline .date{color:var(--muted);font-size:13px;white-space:nowrap}
+.deadline.overdue .date{color:var(--danger);font-weight:600}
+.deadline.overdue span:first-child{color:var(--danger)}
+
+.comments{margin-top:8px;padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.comment{padding:8px 10px;background:rgba(10,16,24,0.65);border-radius:8px;font-size:13px;border-left:3px solid var(--primary)}
+.comment.advisor{border-left-color:var(--cyan)}
+.comment-head{display:flex;gap:8px;font-size:11px;color:var(--muted);margin-bottom:4px;align-items:center}
+.comment-author{font-weight:600;color:var(--primary-h)}
+.comment.advisor .comment-author{color:var(--cyan)}
+.comment-text{color:var(--text);line-height:1.4}
+.comment-add{display:flex;gap:6px;margin-top:4px}
+.comment-add input{font-size:13px;padding:6px 10px}
+.comment-add button{font-size:12px;padding:6px 10px}
+
+.file-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;margin-top:6px}
+.file-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;background:rgba(0,229,223,.12);border:1px solid rgba(0,229,223,.25);border-radius:6px;font-size:12px;color:#8ef4f0}
+.file-size{color:var(--muted);font-size:11px}
+
+.folder-card{padding:14px 16px;border:1px solid var(--border);border-radius:10px;background:var(--card2);display:flex;align-items:center;gap:12px;cursor:pointer;transition:all .15s}
+.folder-card:hover{border-color:var(--cyan);background:rgba(28,42,58,0.92);box-shadow:0 0 14px rgba(0,229,223,.12)}
+.folder-icon{font-size:24px;flex-shrink:0}
+.folder-content{flex:1;min-width:0}
+.folder-title{font-size:14px;font-weight:500;color:var(--text)}
+.folder-meta{font-size:12px;color:var(--muted);margin-top:2px}
+.folder-status{font-size:20px;flex-shrink:0}
+.folder-card .progress-mini{margin-top:6px;max-width:none}
+
+.folder-detail{padding:16px;background:var(--card2);border-radius:10px;border:1px solid var(--border)}
+.detail-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px;flex-wrap:wrap}
+.detail-header-title{font-size:16px;font-weight:600;color:var(--primary-h);display:flex;gap:8px;align-items:center}
+.files-section{margin-top:16px;padding-top:16px;border-top:1px solid var(--border)}
+.files-section h3{font-size:13px;font-weight:600;color:var(--primary-h);margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.file-item{display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(10,16,24,0.72);border-radius:8px;margin-bottom:6px;font-size:13px;flex-wrap:wrap;border:1px solid rgba(48,68,92,.5)}
+.file-item .file-badge{flex-shrink:0}
+.file-item .file-date{font-size:11px;color:var(--muted);white-space:nowrap}
+.file-item .spacer{flex:1}
+
+.warn-box{padding:12px 16px;background:rgba(0,229,223,.08);border:1px solid rgba(0,229,223,.25);border-radius:8px;font-size:13px;color:#9ff0ee;margin-bottom:16px}
+footer{text-align:center;color:var(--muted);font-size:12px;margin-top:24px;padding:16px 0 0;position:relative;z-index:1}
+footer svg.footer-mtn{display:block;width:100%;height:40px;opacity:.55;color:var(--cyan);margin-bottom:6px}
+
+@media (max-width:600px){
+  body{padding:12px}
+  .form-row{flex-direction:column}
+  input,select,button,textarea{width:100%}
+  .item-main{flex-wrap:wrap}
+  .header-body{padding:16px}
+  .priority-item{flex-direction:column;align-items:flex-start}
+  .progress-row input[type=number]{width:70px}
+}
+</style>
+</head>
+<body>
+
+<canvas id="bg-terrain" aria-hidden="true"></canvas>
+<div class="bg-vignette" aria-hidden="true"></div>
+
+<div class="container">
+  <header>
+    <svg class="header-mountains" viewBox="0 0 1200 180" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#050c14"/><stop offset="100%" stop-color="#0c2230"/></linearGradient>
+        <linearGradient id="farMtn" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0e4a58"/><stop offset="100%" stop-color="#081f2a"/></linearGradient>
+        <linearGradient id="midFarMtn" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#166274"/><stop offset="100%" stop-color="#0a2935"/></linearGradient>
+        <linearGradient id="midMtn" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2296a8"/><stop offset="100%" stop-color="#0f3d4c"/></linearGradient>
+        <linearGradient id="nearMtn" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#00e5df"/><stop offset="100%" stop-color="#0c4a58"/></linearGradient>
+        <linearGradient id="snowGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#e6ffff"/><stop offset="100%" stop-color="#7de8e4"/></linearGradient>
+      </defs>
+      <rect width="1200" height="180" fill="url(#skyGrad)"/>
+      <g fill="#fff">
+        <circle cx="60" cy="25" r="1" opacity="0.7"/><circle cx="200" cy="30" r="1.2" opacity="0.6"/>
+        <circle cx="380" cy="22" r="1.1" opacity="0.5"/><circle cx="540" cy="28" r="1" opacity="0.7"/>
+        <circle cx="700" cy="22" r="1.2" opacity="0.6"/><circle cx="860" cy="30" r="1" opacity="0.5"/>
+        <circle cx="1020" cy="25" r="1.1" opacity="0.7"/><circle cx="1160" cy="15" r="1" opacity="0.6"/>
+      </g>
+      <circle cx="1050" cy="35" r="14" fill="#c8f8f6" opacity="0.85"/>
+      <circle cx="1044" cy="33" r="13" fill="#0c2230"/>
+      <path d="M0,180 L0,95 L40,80 L90,88 L150,65 L200,78 L260,55 L320,72 L380,52 L440,65 L500,45 L560,60 L620,50 L680,65 L740,55 L800,68 L860,48 L920,62 L980,55 L1040,68 L1100,58 L1160,70 L1200,62 L1200,180 Z" fill="url(#farMtn)"/>
+      <g fill="url(#snowGrad)" opacity="0.65"><path d="M380,52 L390,58 L385,60 L380,58 L375,60 L370,58 Z"/><path d="M500,45 L510,51 L505,53 L500,51 L495,53 L490,51 Z"/><path d="M620,50 L630,56 L625,58 L620,56 L615,58 L610,56 Z"/><path d="M740,55 L750,61 L745,63 L740,61 L735,63 L730,61 Z"/><path d="M860,48 L870,54 L865,56 L860,54 L855,56 L850,54 Z"/></g>
+      <path d="M0,180 L0,110 L30,95 L80,100 L140,82 L200,95 L260,78 L320,88 L380,72 L440,85 L500,75 L560,88 L620,78 L680,88 L740,75 L800,88 L860,78 L920,88 L980,80 L1040,88 L1100,82 L1160,88 L1200,82 L1200,180 Z" fill="url(#midFarMtn)"/>
+      <g fill="url(#snowGrad)" opacity="0.75"><path d="M140,82 L148,88 L144,90 L140,88 L136,90 L132,88 Z"/><path d="M380,72 L388,78 L384,80 L380,78 L376,80 L372,78 Z"/><path d="M620,78 L628,84 L624,86 L620,84 L616,86 L612,84 Z"/><path d="M740,75 L748,81 L744,83 L740,81 L736,83 L732,81 Z"/></g>
+      <path d="M0,180 L0,125 L50,112 L100,118 L160,100 L220,112 L280,95 L340,108 L400,92 L460,105 L520,95 L580,108 L640,98 L700,108 L760,95 L820,108 L880,98 L940,108 L1000,100 L1060,108 L1120,102 L1180,110 L1200,105 L1200,180 Z" fill="url(#midMtn)"/>
+      <g fill="url(#snowGrad)" opacity="0.85"><path d="M160,100 L170,106 L166,108 L160,106 L154,108 L150,106 Z"/><path d="M280,95 L290,101 L286,103 L280,101 L274,103 L270,101 Z"/><path d="M400,92 L410,98 L406,100 L400,98 L394,100 L390,98 Z"/><path d="M520,95 L530,101 L526,103 L520,101 L514,103 L510,101 Z"/></g>
+      <path d="M0,180 L0,145 L40,135 L90,140 L150,128 L210,138 L270,125 L330,135 L390,122 L450,132 L510,125 L570,135 L630,128 L690,135 L750,125 L810,135 L870,128 L930,135 L990,128 L1050,135 L1110,130 L1170,138 L1200,133 L1200,180 Z" fill="url(#nearMtn)" opacity="0.9"/>
+    </svg>
+    <div class="header-body">
+      <div class="header-top">
+        <div style="flex:1;min-width:220px">
+          <h1 id="h-title" contenteditable="true">Тема диссертации</h1>
+          <div class="meta">
+            <span>Аспирант: <b id="h-student" contenteditable="true">Имя</b></span>
+            <span>Руководитель: <b id="h-advisor" contenteditable="true">Имя</b></span>
+          </div>
+          <div class="meta">
+            <span>Начало: <input type="date" id="h-start"></span>
+            <span>Плановая защита: <input type="date" id="h-defense"></span>
+          </div>
+          <div class="toolbar">
+            <div class="role-toggle" id="role-toggle">
+              <button class="role-btn active" data-role="student">👤 Аспирант</button>
+              <button class="role-btn" data-role="advisor">🎓 Руководитель</button>
+            </div>
+            <span class="sync-status" id="sync-status" title="Статус синхронизации с облаком">
+              <span class="dot"></span><span id="sync-text">Подключение...</span>
+            </span>
+            <button class="refresh-btn" onclick="forceCloudReload()" title="Сбросить локальный кэш и загрузить свежие данные из облака">🔄 Из облака</button>
+          </div>
+        </div>
+        <div class="progress-wrap">
+          <div class="progress-label"><span>Путь к вершине</span><span id="progress-pct">0%</span></div>
+          <div class="progress-bar"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="overview">Обзор</button>
+    <button class="tab" data-tab="milestones">Этапы</button>
+    <button class="tab" data-tab="tasks">Задачи</button>
+    <button class="tab" data-tab="publications">Статьи</button>
+    <button class="tab" data-tab="literature">Литература</button>
+    <button class="tab" data-tab="meetings">Встречи</button>
+  </nav>
+
+  <div id="overview" class="panel active">
+    <div class="overview-grid" id="stats"></div>
+    <div class="card">
+      <h2><svg width="32" height="18" viewBox="0 0 32 18"><path d="M1,16 L6,9 L11,16 Z" fill="currentColor" opacity="0.5"/><path d="M10,16 L18,3 L26,16 Z" fill="currentColor"/><path d="M25,16 L29,10 L32,16 Z" fill="currentColor" opacity="0.6"/><path d="M18,3 L16,7 L18,6 L20,7 Z" fill="#f5e8d8"/></svg>Приоритеты — что делать первым</h2>
+      <div id="priority-list"></div>
+    </div>
+    <div class="card">
+      <h2><svg width="32" height="18" viewBox="0 0 32 18"><path d="M2,16 L10,4 L18,16 Z" fill="currentColor"/><path d="M16,16 L22,8 L28,16 Z" fill="currentColor" opacity="0.6"/><circle cx="10" cy="4" r="1.5" fill="#00e5df"/></svg>Ближайшие сроки</h2>
+      <div id="deadlines"></div>
+    </div>
+  </div>
+
+  <div id="milestones" class="panel">
+    <div class="card">
+      <h2><svg width="32" height="18" viewBox="0 0 32 18"><path d="M1,16 L8,7 L15,16 Z" fill="currentColor"/><path d="M13,16 L20,4 L27,16 Z" fill="currentColor"/></svg>Этапы диссертации</h2>
+      <div class="form-row"><input id="ms-title" placeholder="Название этапа"><input id="ms-date" type="date"><button onclick="addMilestone()">+ Добавить</button></div>
+      <div class="list" id="ms-list"></div>
+    </div>
+  </div>
+
+  <div id="tasks" class="panel">
+    <div class="card">
+      <h2><svg width="32" height="18" viewBox="0 0 32 18"><path d="M2,16 L9,5 L16,16 Z" fill="currentColor"/><path d="M14,16 L22,2 L30,16 Z" fill="currentColor"/></svg>Задачи</h2>
+      <div class="form-row"><input id="task-title" placeholder="Что нужно сделать"><input id="task-date" type="date"><button onclick="addTask()">+ Добавить</button></div>
+      <div class="list" id="task-list"></div>
+    </div>
+  </div>
+
+  <div id="publications" class="panel">
+    <div class="card">
+      <h2><svg width="32" height="18" viewBox="0 0 32 18"><path d="M1,16 L7,9 L13,16 Z" fill="currentColor" opacity="0.5"/><path d="M11,16 L18,4 L25,16 Z" fill="currentColor"/></svg>Статьи — папки</h2>
+      <div id="pub-create-form">
+        <div class="form-row"><input id="pub-title" placeholder="Название статьи"><input id="pub-journal" placeholder="Журнал / конференция"><input id="pub-deadline" type="date"><button onclick="addPublication()">+ Создать папку статьи</button></div>
+      </div>
+      <div class="list" id="pub-list"></div>
+    </div>
+  </div>
+
+  <div id="literature" class="panel">
+    <div class="card">
+      <h2><svg width="32" height="18" viewBox="0 0 32 18"><path d="M2,16 L10,6 L18,16 Z" fill="currentColor"/><path d="M16,16 L23,3 L30,16 Z" fill="currentColor" opacity="0.85"/></svg>Литература</h2>
+      <div class="warn-box">Файлы сохраняются в облаке Supabase Storage.</div>
+      <div class="form-row">
+        <input id="lit-title" placeholder="Название (необязательно)">
+        <input id="lit-authors" placeholder="Авторы (необязательно)">
+        <input id="lit-year" placeholder="Год" style="max-width:100px;flex:0 0 auto">
+        <input type="file" id="lit-file" style="display:none">
+        <button onclick="document.getElementById('lit-file').click()">+ Загрузить файл</button>
+        <button class="ghost" onclick="addLiteratureRef()">+ Только ссылка</button>
+      </div>
+      <div class="list" id="lit-list"></div>
+    </div>
+  </div>
+
+  <div id="meetings" class="panel">
+    <div class="card">
+      <h2><svg width="32" height="18" viewBox="0 0 32 18"><path d="M1,16 L8,8 L15,16 Z" fill="currentColor" opacity="0.6"/><path d="M13,16 L21,4 L29,16 Z" fill="currentColor"/></svg>Встречи с руководителем</h2>
+      <div class="form-row"><input id="meet-date" type="date"><input id="meet-summary" placeholder="Итоги встречи" style="flex:2"><button onclick="addMeeting()">+ Добавить</button></div>
+      <div class="list" id="meet-list"></div>
+    </div>
+  </div>
+
+  <footer>
+    <svg class="footer-mtn" viewBox="0 0 1200 40" preserveAspectRatio="none"><path d="M0,40 L0,30 L80,15 L160,25 L240,8 L320,22 L400,12 L480,25 L560,5 L640,20 L720,10 L800,24 L880,12 L960,22 L1040,15 L1120,25 L1200,18 L1200,40 Z" fill="currentColor" opacity="0.3"/></svg>
+    Трекер диссертации · облако + цифровой рельеф 🏔
+  </footer>
+</div>
+
+<script>
+const SUPABASE_URL = 'https://uyljuzoiidgeadbaorjf.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InV5bGp1em9paWRnZWFkYmFvcmpmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1ODA3ODQsImV4cCI6MjExMzE1Njc4NH0.ngtXmnY6PvBRXF1N5j-e61MPrjsWYOW_bu61VNp6UaU';
+const SUPABASE_BUCKET = 'tracker-files';
+
+async function sbFetch(path, options = {}){
+  const url = SUPABASE_URL + '/rest/v1/' + path;
+  const headers = { 'apikey': SUPABASE_ANON_KEY, 'Accept': 'application/json', 'Content-Type': 'application/json', ...(options.headers || {}) };
+  const resp = await fetch(url, { ...options, headers });
+  const text = await resp.text();
+  let json = null; try { json = text ? JSON.parse(text) : null; } catch(e){}
+  if(!resp.ok){ const msg = json?.message || text || ('HTTP ' + resp.status); throw new Error(`Supabase ${resp.status}: ${msg}`); }
+  return json;
+}
+async function sbGetRow(){
+  const rows = await sbFetch('tracker?id=eq.main&select=data,updated_at', { method:'GET' });
+  return Array.isArray(rows) && rows.length ? rows[0] : null;
+}
+async function sbUpsertRow(payload){
+  await sbFetch('tracker', { method:'POST', headers:{ 'Prefer':'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ id:'main', data: payload, updated_at: new Date().toISOString() }) });
+}
+async function sbUpload(path, file){
+  const url = SUPABASE_URL + '/storage/v1/object/' + SUPABASE_BUCKET + '/' + path;
+  const resp = await fetch(url, { method:'POST', headers:{ 'apikey': SUPABASE_ANON_KEY, 'x-upsert': 'true', 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+  if(!resp.ok){ const txt = await resp.text(); throw new Error('Storage ' + resp.status + ': ' + txt); }
+  return path;
+}
+async function sbDownload(path){
+  const url = SUPABASE_URL + '/storage/v1/object/' + SUPABASE_BUCKET + '/' + path;
+  const resp = await fetch(url, { headers:{ 'apikey': SUPABASE_ANON_KEY } });
+  if(!resp.ok) throw new Error('Storage ' + resp.status);
+  return resp.blob();
+}
+async function sbDelete(path){
+  const url = SUPABASE_URL + '/storage/v1/object/' + SUPABASE_BUCKET + '/' + path;
+  await fetch(url, { method:'DELETE', headers:{ 'apikey': SUPABASE_ANON_KEY } });
+}
+
+/* ---- 3D terrain ---- */
+(function initTerrain(){
+  const canvas = document.getElementById('bg-terrain'); if(!canvas) return;
+  const ctx = canvas.getContext('2d'); let W=0,H=0,dpr=1; const cols=78, rows=52; let t=0;
+  function resize(){ dpr=Math.min(window.devicePixelRatio||1,2); W=innerWidth; H=innerHeight; canvas.width=W*dpr; canvas.height=H*dpr; canvas.style.width=W+'px'; canvas.style.height=H+'px'; ctx.setTransform(dpr,0,0,dpr,0,0); }
+  function heightAt(x,z,time){
+    let h = Math.sin(x*0.55+z*0.35+time*0.7)*0.55 + Math.cos(x*0.32-z*0.48+time*0.5)*0.45 + Math.sin(x*1.15+z*0.85-time*0.4)*0.18;
+    const peaks=[{cx:-5.2,cz:17,r:3.3,amp:5.6},{cx:-3.4,cz:15.5,r:2.6,amp:4.8},{cx:-2.1,cz:18.5,r:2.8,amp:4.2},{cx:-6.8,cz:20,r:3.5,amp:3.9},{cx:1.8,cz:19,r:2.7,amp:2.8},{cx:4.6,cz:22,r:3.0,amp:2.4},{cx:7.2,cz:18,r:2.4,amp:2.1}];
+    for(const p of peaks){ const dx=(x-p.cx)/p.r, dz=(z-p.cz)/p.r, d2=dx*dx+dz*dz; if(d2<6){ const ridge=1-Math.abs(Math.sin((x*1.7+z*1.3)+time*0.35))*0.35; h+=p.amp*Math.exp(-d2*1.45)*ridge; } }
+    h += 2.3*Math.exp(-(((x-5.4)/2.4)**2 + ((z-9.5)/2.2)**2)*1.5);
+    return h;
+  }
+  function render(){
+    if(!W||!H) return; ctx.clearRect(0,0,W,H);
+    const sky=ctx.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#040c15'); sky.addColorStop(0.45,'#071726'); sky.addColorStop(1,'#030910'); ctx.fillStyle=sky; ctx.fillRect(0,0,W,H);
+    const focal=H*0.95, horizonY=H*0.40, camHeight=3.4, camX=0.6, nearZ=2.2, farZ=36, xSpan=13.5;
+    const pts=new Array(cols*rows);
+    for(let j=0;j<rows;j++){ const zNorm=j/(rows-1); const z=nearZ+Math.pow(zNorm,1.35)*(farZ-nearZ);
+      for(let i=0;i<cols;i++){ const xNorm=(i/(cols-1))*2-1; const x=xNorm*xSpan; const y=heightAt(x,z,t); const scale=focal/z; pts[j*cols+i]={x:W*0.5+(x-camX)*scale, y:horizonY-(y-camHeight)*scale}; } }
+    ctx.lineCap='round'; ctx.lineJoin='round';
+    for(let j=rows-1;j>=0;j--){ const depthFactor=1-(j/(rows-1)); const alpha=0.08+Math.pow(depthFactor,0.85)*0.72;
+      ctx.beginPath(); for(let i=0;i<cols;i++){ const p=pts[j*cols+i]; if(i===0)ctx.moveTo(p.x,p.y); else ctx.lineTo(p.x,p.y); }
+      ctx.strokeStyle=`rgba(0,205,225,${alpha*0.35})`; ctx.lineWidth=2.6; ctx.stroke();
+      ctx.strokeStyle=`rgba(35,238,235,${alpha})`; ctx.lineWidth=0.85+depthFactor*0.45; ctx.stroke();
+      if(j>0){ ctx.beginPath(); for(let i=0;i<cols;i++){ const p1=pts[j*cols+i], p2=pts[(j-1)*cols+i]; ctx.moveTo(p1.x,p1.y); ctx.lineTo(p2.x,p2.y); }
+        ctx.strokeStyle=`rgba(0,195,215,${alpha*0.18})`; ctx.lineWidth=2.2; ctx.stroke();
+        ctx.strokeStyle=`rgba(28,226,224,${alpha*0.6})`; ctx.lineWidth=0.7+depthFactor*0.35; ctx.stroke(); } }
+  }
+  function loop(){ t+=0.008; render(); requestAnimationFrame(loop); }
+  resize(); render(); addEventListener('resize', ()=>{ resize(); render(); }); requestAnimationFrame(loop);
+})();
+
+/* ---- Данные ---- */
+const STORAGE_KEY='phd-tracker-cloud-v1';
+const uid=()=>'id_'+Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+const PRIORITY_LEVELS=[null,'low','medium','high','critical'];
+const PRIORITY_LABELS={'null':'Без приоритета',low:'Низкий',medium:'Средний',high:'Высокий',critical:'Критично'};
+const PRIORITY_NUM={'null':0,low:1,medium:2,high:3,critical:4};
+const STATUS_ICONS={draft:'📝',submitted:'📮',under_review:'🔍',accepted:'✅',published:'💎',rejected:'❌'};
+
+function makeDefaultData(){ return { meta:{title:'Тема диссертации',student:'Имя аспиранта',advisor:'Имя руководителя',startDate:'2024-09-01',defenseDate:'2027-06-01',role:'student'}, milestones:[ {id:uid(),title:'Утверждение темы',status:'done',date:'',priority:{},comments:[]}, {id:uid(),title:'Обзор литературы',status:'in_progress',date:'',priority:{},comments:[]}, {id:uid(),title:'Методология',status:'todo',date:'',priority:{},comments:[]}, {id:uid(),title:'Основное исследование',status:'todo',date:'',priority:{},comments:[]}, {id:uid(),title:'Написание глав',status:'todo',date:'',priority:{},comments:[]}, {id:uid(),title:'Публикации',status:'todo',date:'',priority:{},comments:[]}, {id:uid(),title:'Предзащита',status:'todo',date:'',priority:{},comments:[]}, {id:uid(),title:'Защита',status:'todo',date:'',priority:{},comments:[]} ], tasks:[], publications:[], literature:[], meetings:[] }; }
+let data=loadLocalData(), openArticleId=null;
+function loadLocalData(){ try{ const raw=localStorage.getItem(STORAGE_KEY); if(raw) return normalizeData(JSON.parse(raw)); }catch(e){} return makeDefaultData(); }
+function normalizeData(p){ if(!p||typeof p!=='object') return makeDefaultData(); if(!p.meta) p.meta=makeDefaultData().meta; ['milestones','tasks','publications','literature','meetings'].forEach(k=>{ if(!Array.isArray(p[k])) p[k]=[]; }); ['milestones','tasks','publications','literature'].forEach(k=>p[k].forEach(it=>{ if(!it.priority) it.priority={}; if(!it.comments) it.comments=[]; })); p.tasks.forEach(t=>{ if(t.progress==null) t.progress=0; }); p.publications.forEach(x=>{ if(x.progress==null) x.progress=0; if(!x.files) x.files=[]; }); return p; }
+function saveLocal(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }catch(e){} }
+
+const syncEl=document.getElementById('sync-status'), syncText=document.getElementById('sync-text');
+function setSync(s,t){ if(!syncEl) return; syncEl.classList.remove('ok','syncing','err'); if(s) syncEl.classList.add(s); if(syncText&&t) syncText.textContent=t; }
+
+let isSyncing=false, saveTimer=null;
+async function fetchCloudData(){
+  setSync('syncing','Загрузка...');
+  try{
+    const row=await sbGetRow();
+    if(row && row.data){
+      data=normalizeData(row.data); saveLocal(); setSync('ok','Синхронизировано'); renderAll();
+    } else {
+      await pushToCloud(true);
+    }
+  }catch(err){ console.error('Ошибка загрузки из облака:', err); setSync('err','Ошибка облака'); }
+}
+async function pushToCloud(silent){
+  if(isSyncing) return; isSyncing=true; if(!silent) setSync('syncing','Сохранение...');
+  try{ await sbUpsertRow(data); setSync('ok','Синхронизировано'); }
+  catch(err){ console.error('Ошибка сохранения в облако:', err); setSync('err','Ошибка сохранения'); }
+  finally{ isSyncing=false; }
+}
+function saveData(){ saveLocal(); if(saveTimer) clearTimeout(saveTimer); setSync('syncing','Сохранение...'); saveTimer=setTimeout(()=>pushToCloud(false), 500); }
+
+// Кнопка "Обновить из облака": сбрасывает локальный кэш и тянет данные заново
+async function forceCloudReload(){
+  if(!confirm('Сбросить локальный кэш и загрузить актуальные данные из облака?')) return;
+  try{ localStorage.removeItem(STORAGE_KEY); }catch(e){}
+  await fetchCloudData();
+}
+
+/* ---- Приоритеты ---- */
+function priorityIcon(level, small){ const w=small?16:22,h=small?9:12,vb=small?'0 0 24 12':'0 0 30 16'; let inner='';
+  switch(level){ case 'low': inner='<path d="M3,12 L12,5 L21,12 Z" fill="currentColor" opacity="0.7"/>'; break;
+    case 'medium': inner='<path d="M1,14 L8,8 L14,14 Z" fill="currentColor"/><path d="M12,14 L19,4 L27,14 Z" fill="currentColor"/>'; break;
+    case 'high': inner='<path d="M1,14 L5,8 L10,14 Z" fill="currentColor"/><path d="M9,14 L16,3 L23,14 Z" fill="currentColor"/><path d="M22,14 L26,7 L30,14 Z" fill="currentColor"/>'; break;
+    case 'critical': inner='<path d="M1,14 L5,8 L10,14 Z" fill="currentColor"/><path d="M9,14 L17,2 L25,14 Z" fill="currentColor"/><path d="M23,14 L27,7 L31,14 Z" fill="currentColor"/><path d="M17,2 L15,5 L17,4.5 L19,5 Z" fill="#f5e8d8"/>'; break;
+    default: inner='<path d="M2,14 L10,5 L18,14 Z" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.5"/>'; }
+  return `<svg viewBox="${vb}" width="${w}" height="${h}" style="display:inline-block;vertical-align:middle">${inner}</svg>`; }
+function priorityLabel(level){ return PRIORITY_LABELS[level]||PRIORITY_LABELS['null']; }
+function combinedPriority(item){ return Math.max(PRIORITY_NUM[item.priority?.student||'null']||0, PRIORITY_NUM[item.priority?.advisor||'null']||0); }
+function cyclePriority(type,id){ const role=data.meta.role||'student'; const item=data[type].find(x=>x.id===id); if(!item)return; if(!item.priority)item.priority={}; const cur=item.priority[role]||null; const idx=PRIORITY_LEVELS.indexOf(cur); item.priority[role]=PRIORITY_LEVELS[(idx+1)%PRIORITY_LEVELS.length]; saveData(); renderAll(); }
+function priorityRow(type,item){ const role=data.meta.role||'student', otherRole=role==='student'?'advisor':'student'; const cur=item.priority?.[role]||null, other=item.priority?.[otherRole]||null; const conflict=cur&&other&&cur!==other; const otherIcon=otherRole==='advisor'?'🎓':'👤';
+  return `<div class="priority-row"><button class="priority-btn level-${cur||'none'}" onclick="event.stopPropagation();cyclePriority('${type}','${item.id}')" title="Ваш приоритет — клик для смены">${priorityIcon(cur)} <span>${priorityLabel(cur)}</span></button>
+  ${other?`<span class="priority-other level-${other}" title="${otherRole==='advisor'?'Руководитель':'Аспирант'}: ${priorityLabel(other)}">${otherIcon} ${priorityIcon(other,true)} ${priorityLabel(other)}</span>`:''}
+  ${conflict?'<span class="priority-conflict" title="Приоритеты не совпадают">⚡</span>':''}</div>`; }
+
+/* ---- Рендер ---- */
+function renderHeader(){ const tEl=document.getElementById('h-title'), sEl=document.getElementById('h-student'), aEl=document.getElementById('h-advisor'); if(document.activeElement!==tEl) tEl.textContent=data.meta.title; if(document.activeElement!==sEl) sEl.textContent=data.meta.student; if(document.activeElement!==aEl) aEl.textContent=data.meta.advisor; document.getElementById('h-start').value=data.meta.startDate||''; document.getElementById('h-defense').value=data.meta.defenseDate||''; const pct=computeProgress(); document.getElementById('progress-pct').textContent=pct+'%'; document.getElementById('progress-fill').style.width=pct+'%'; document.querySelectorAll('.role-btn').forEach(b=>b.classList.toggle('active', b.dataset.role===(data.meta.role||'student'))); }
+function computeProgress(){ if(!data.milestones.length) return 0; const done=data.milestones.filter(m=>m.status==='done').length, prog=data.milestones.filter(m=>m.status==='in_progress').length; return Math.round(((done+prog*0.5)/data.milestones.length)*100); }
+function renderStats(){ const msDone=data.milestones.filter(m=>m.status==='done').length, tasksOpen=data.tasks.filter(t=>t.status!=='done').length, pubAccepted=data.publications.filter(p=>['accepted','published'].includes(p.status)).length, litCount=data.literature.length; const mtn=`<svg class="stat-mtn" viewBox="0 0 200 40" preserveAspectRatio="none"><path d="M0,40 L0,25 L30,10 L60,20 L90,5 L120,18 L150,8 L180,22 L200,15 L200,40 Z" fill="currentColor"/></svg>`; document.getElementById('stats').innerHTML=`<div class="stat"><div class="num">${msDone}/${data.milestones.length}</div><div class="lbl">этапов пройдено</div>${mtn}</div><div class="stat"><div class="num">${tasksOpen}</div><div class="lbl">открытых задач</div>${mtn}</div><div class="stat"><div class="num">${pubAccepted}/${data.publications.length}</div><div class="lbl">статей принято</div>${mtn}</div><div class="stat"><div class="num">${litCount}</div><div class="lbl">источников</div>${mtn}</div>`; }
+function renderTopPriorities(){ const all=[]; data.tasks.filter(t=>t.status!=='done').forEach(t=>all.push({...t,_type:'tasks',_icon:'⛏️',_label:'Задача'})); data.publications.filter(p=>!['published','rejected'].includes(p.status)).forEach(p=>all.push({...p,_type:'publications',_icon:'📜',_label:'Статья'})); data.milestones.filter(m=>m.status!=='done').forEach(m=>all.push({...m,_type:'milestones',_icon:'⛰️',_label:'Этап'})); const prior=all.filter(it=>combinedPriority(it)>0); prior.sort((a,b)=>combinedPriority(b)-combinedPriority(a)); const top=prior.slice(0,8); const el=document.getElementById('priority-list'); if(!top.length){ el.innerHTML=emptyMountain('Приоритеты пока не расставлены'); return; } el.innerHTML=top.map(it=>{ const s=it.priority?.student||null, a=it.priority?.advisor||null, conflict=s&&a&&s!==a; return `<div class="priority-item"><div class="priority-item-title"><span class="priority-type-badge">${it._icon} ${it._label}</span><span>${escapeHtml(it.title)}</span></div><div class="priority-item-badges">${s?`<span class="priority-other level-${s}">👤 ${priorityIcon(s,true)}</span>`:''}${a?`<span class="priority-other level-${a}">🎓 ${priorityIcon(a,true)}</span>`:''}${conflict?'<span class="priority-conflict">⚡</span>':''}</div></div>`; }).join(''); }
+function renderDeadlines(){ const all=[]; data.milestones.forEach(m=>{if(m.date&&m.status!=='done')all.push({date:m.date,title:m.title,type:'Этап'});}); data.tasks.forEach(t=>{if(t.date&&t.status!=='done')all.push({date:t.date,title:t.title,type:'Задача'});}); data.publications.forEach(p=>{if(p.deadline&&!['published','rejected'].includes(p.status))all.push({date:p.deadline,title:p.title,type:'Статья'});}); all.sort((a,b)=>a.date.localeCompare(b.date)); const up=all.slice(0,8), el=document.getElementById('deadlines'); if(!up.length){el.innerHTML=emptyMountain('Нет сроков');return;} const today=new Date().toISOString().slice(0,10); el.innerHTML=up.map(d=>`<div class="deadline ${d.date<today?'overdue':''}"><span>${escapeHtml(d.title)} · ${d.type}</span><span class="date">${formatDate(d.date)}</span></div>`).join(''); }
+function emptyMountain(text){ return `<div class="empty-mountain"><svg viewBox="0 0 200 60"><path d="M5,55 L35,35 L55,42 L80,15 L105,38 L130,25 L160,40 L195,28 L195,55 Z" fill="currentColor" opacity="0.5"/></svg><p>${text}</p></div>`; }
+
+function renderComments(item,type){ if(!item.comments)item.comments=[]; const html=item.comments.map(c=>`<div class="comment ${c.author}"><div class="comment-head"><span class="comment-author">${c.author==='advisor'?'🎓 ':'👤 '}${escapeHtml(c.authorName||'')}</span><span>${formatDateShort(c.date)}</span></div><div class="comment-text">${escapeHtml(c.text)}</div></div>`).join(''); return `<div class="comments">${html||'<div style="font-size:12px;color:var(--muted)">Комментариев пока нет</div>'}<div class="comment-add"><input placeholder="Ваш комментарий..." onkeydown="if(event.key==='Enter'){addComment('${type}','${item.id}',this);}"><button class="small" onclick="addComment('${type}','${item.id}',this.previousElementSibling)">Отправить</button></div></div>`; }
+function addComment(type,id,input){ const text=input.value.trim(); if(!text)return; const role=data.meta.role||'student'; const authorName=role==='student'?data.meta.student:data.meta.advisor; const item=data[type].find(x=>x.id===id); if(!item)return; if(!item.comments)item.comments=[]; item.comments.push({id:uid(),author:role,authorName,text,date:new Date().toISOString()}); input.value=''; saveData(); renderAll(); }
+
+function updateProgress(type,id,value){ const item=data[type].find(x=>x.id===id); if(!item)return; item.progress=Math.max(0,Math.min(100,parseInt(value)||0)); saveData(); renderAll(); }
+function progressRowInline(type,item){ const pct=item.progress||0; return `<div class="progress-row"><label>Готовность:</label><div class="progress-mini"><div class="progress-mini-fill" style="width:${pct}%"></div></div><input type="number" min="0" max="100" value="${pct}" onchange="updateProgress('${type}','${item.id}',this.value)"><span style="font-size:12px;color:var(--muted)">%</span></div>`; }
+
+function renderMilestones(){ const el=document.getElementById('ms-list'); if(!data.milestones.length){el.innerHTML=emptyMountain('Пока нет этапов');return;} el.innerHTML=data.milestones.map(m=>`<div class="item"><div class="item-main"><select onchange="updateMilestoneStatus('${m.id}', this.value)"><option value="todo" ${m.status==='todo'?'selected':''}>⛰️ Не начат</option><option value="in_progress" ${m.status==='in_progress'?'selected':''}>⛏️ В работе</option><option value="done" ${m.status==='done'?'selected':''}>💎 Готово</option></select><div class="item-content"><div class="item-title">${escapeHtml(m.title)}</div>${m.date?`<div class="item-meta">Срок: ${formatDate(m.date)}</div>`:''}</div><button class="danger" onclick="deleteMilestone('${m.id}')">×</button></div>${priorityRow('milestones',m)}${renderComments(m,'milestones')}</div>`).join(''); }
+function renderTasks(){ const el=document.getElementById('task-list'); if(!data.tasks.length){el.innerHTML=emptyMountain('Пока нет задач');return;} const sorted=[...data.tasks].sort((a,b)=>{ if(a.status==='done'&&b.status!=='done')return 1; if(b.status==='done'&&a.status!=='done')return -1; const pa=combinedPriority(a),pb=combinedPriority(b); if(pa!==pb)return pb-pa; return (a.date||'9999').localeCompare(b.date||'9999'); }); el.innerHTML=sorted.map(t=>`<div class="item"><div class="item-main"><input type="checkbox" ${t.status==='done'?'checked':''} onchange="toggleTask('${t.id}')"><div class="item-content"><div class="item-title" style="${t.status==='done'?'text-decoration:line-through;color:var(--muted)':''}">${escapeHtml(t.title)}</div><div class="item-meta">${t.date?`Срок: ${formatDate(t.date)}`:''}</div></div><button class="danger" onclick="deleteTask('${t.id}')">×</button></div>${progressRowInline('tasks',t)}${priorityRow('tasks',t)}${renderComments(t,'tasks')}</div>`).join(''); }
+
+function renderPublications(){ const form=document.getElementById('pub-create-form'), el=document.getElementById('pub-list'); if(openArticleId){ form.style.display='none'; const a=data.publications.find(p=>p.id===openArticleId); if(!a){openArticleId=null;renderPublications();return;} el.innerHTML=renderArticleDetail(a); } else { form.style.display='block'; if(!data.publications.length){el.innerHTML=emptyMountain('Пока нет статей');return;} const sorted=[...data.publications].sort((a,b)=>{ const pa=combinedPriority(a),pb=combinedPriority(b); if(pa!==pb)return pb-pa; return (a.deadline||'9999').localeCompare(b.deadline||'9999'); }); el.innerHTML=sorted.map(p=>renderFolderCard(p)).join(''); } }
+function renderFolderCard(p){ const pct=p.progress||0, statusIcon=STATUS_ICONS[p.status]||'📝'; const role=data.meta.role||'student', otherRole=role==='student'?'advisor':'student'; const mp=p.priority?.[role]||null, op=p.priority?.[otherRole]||null, conflict=mp&&op&&mp!==op; const fc=p.files?.length||0; return `<div class="folder-card" onclick="openArticle('${p.id}')"><div class="folder-icon">📁</div><div class="folder-content"><div class="folder-title">${escapeHtml(p.title)}</div><div class="folder-meta">${p.journal?escapeHtml(p.journal):'без журнала'}${p.deadline?` · дедлайн ${formatDate(p.deadline)}`:''}${fc?` · 📎 ${fc}`:''}</div><div class="progress-mini" style="margin-top:6px"><div class="progress-mini-fill" style="width:${pct}%"></div></div><div style="display:flex;gap:6px;margin-top:6px;font-size:11px;color:var(--muted)"><span>${pct}%</span>${mp?`<span class="priority-other level-${mp}">${priorityIcon(mp,true)}</span>`:''}${op?`<span class="priority-other level-${op}">${otherRole==='advisor'?'🎓':'👤'} ${priorityIcon(op,true)}</span>`:''}${conflict?'<span class="priority-conflict">⚡</span>':''}</div></div><div class="folder-status">${statusIcon}</div><button class="danger" onclick="event.stopPropagation();deletePublication('${p.id}')">×</button></div>`; }
+function renderArticleDetail(a){ return `<div style="margin-bottom:12px"><button class="ghost small" onclick="closeArticle()">← К списку статей</button></div><div class="folder-detail"><div class="detail-header"><div class="detail-header-title">📁 ${escapeHtml(a.title)}</div></div><div class="form-row"><input value="${escapeHtml(a.title)}" onchange="updateArticleField('${a.id}','title',this.value)" placeholder="Название"><input value="${escapeHtml(a.journal||'')}" onchange="updateArticleField('${a.id}','journal',this.value)" placeholder="Журнал"><input type="date" value="${a.deadline||''}" onchange="updateArticleField('${a.id}','deadline',this.value)"></div><div class="progress-row"><label>Готовность:</label><input type="number" min="0" max="100" value="${a.progress||0}" onchange="updateProgress('publications','${a.id}',this.value)" style="width:74px"><span>%</span><div class="progress-mini" style="max-width:300px"><div class="progress-mini-fill" style="width:${a.progress||0}%"></div></div><select onchange="updatePubStatus('${a.id}', this.value)" style="margin-left:auto"><option value="draft" ${a.status==='draft'?'selected':''}>📝 Черновик</option><option value="submitted" ${a.status==='submitted'?'selected':''}>📮 Отправлено</option><option value="under_review" ${a.status==='under_review'?'selected':''}>🔍 На рецензии</option><option value="accepted" ${a.status==='accepted'?'selected':''}>✅ Принято</option><option value="published" ${a.status==='published'?'selected':''}>💎 Опубликовано</option><option value="rejected" ${a.status==='rejected'?'selected':''}>❌ Отклонено</option></select></div>${priorityRow('publications',a)}<div class="files-section"><h3>📎 Word-файлы с текущим состоянием</h3>${renderArticleFiles(a)}<input type="file" id="article-file-${a.id}" style="display:none" accept=".doc,.docx,.pdf,.txt,.md,.odt,.rtf" onchange="handleArticleFileUpload(event, '${a.id}')"><button class="small" onclick="document.getElementById('article-file-${a.id}').click()">+ Загрузить Word-файл</button></div>${renderComments(a,'publications')}</div>`; }
+function renderArticleFiles(a){ if(!a.files||!a.files.length) return `<div style="font-size:12px;color:var(--muted);font-style:italic;padding:8px 0">Пока нет файлов</div>`; return a.files.map(f=>`<div class="file-item"><span class="file-badge">📎 ${escapeHtml(f.filename)}</span><span class="file-size">${formatSize(f.filesize||0)}</span><span class="file-date">${formatDateShort(f.uploadedAt)}</span><span class="spacer"></span><button class="small" onclick="downloadArticleFile('${a.id}','${f.id}')">⬇ Скачать</button><button class="danger" onclick="deleteArticleFile('${a.id}','${f.id}')">×</button></div>`).join(''); }
+
+function renderLiterature(){ const el=document.getElementById('lit-list'); if(!data.literature.length){el.innerHTML=emptyMountain('Пока нет источников');return;} el.innerHTML=data.literature.map(l=>`<div class="item"><div class="item-main"><div class="item-content"><div class="item-title">${escapeHtml(l.title)}</div><div class="item-meta">${l.authors?escapeHtml(l.authors):''}${l.year?' · '+l.year:''}</div>${l.hasFile?`<div class="file-row"><span class="file-badge">📎 ${escapeHtml(l.filename)}</span><span class="file-size">${formatSize(l.filesize||0)}</span><button class="small" onclick="downloadLitFile('${l.id}')">⬇ Скачать</button></div>`:''}</div><button class="danger" onclick="deleteLiterature('${l.id}')">×</button></div>${priorityRow('literature',l)}${renderComments(l,'literature')}</div>`).join(''); }
+function renderMeetings(){ const el=document.getElementById('meet-list'); if(!data.meetings.length){el.innerHTML=emptyMountain('Пока нет встреч');return;} const sorted=[...data.meetings].sort((a,b)=>(b.date||'').localeCompare(a.date||'')); el.innerHTML=sorted.map(m=>`<div class="item"><div class="item-main"><div class="item-content"><div class="item-title">${escapeHtml(m.summary)}</div><div class="item-meta">${m.date?formatDate(m.date):''}</div></div><button class="danger" onclick="deleteMeeting('${m.id}')">×</button></div></div>`).join(''); }
+function renderAll(){ renderHeader(); renderStats(); renderTopPriorities(); renderDeadlines(); renderMilestones(); renderTasks(); renderPublications(); renderLiterature(); renderMeetings(); }
+
+function addMilestone(){ const title=document.getElementById('ms-title').value.trim(); if(!title)return; data.milestones.push({id:uid(),title,status:'todo',date:document.getElementById('ms-date').value,priority:{},comments:[]}); document.getElementById('ms-title').value=''; document.getElementById('ms-date').value=''; saveData(); renderAll(); }
+function updateMilestoneStatus(id,status){ const m=data.milestones.find(x=>x.id===id); if(m){m.status=status;saveData();renderAll();} }
+function deleteMilestone(id){ if(!confirm('Удалить этап?'))return; data.milestones=data.milestones.filter(m=>m.id!==id); saveData(); renderAll(); }
+function addTask(){ const title=document.getElementById('task-title').value.trim(); if(!title)return; data.tasks.push({id:uid(),title,status:'todo',progress:0,date:document.getElementById('task-date').value,priority:{},comments:[]}); document.getElementById('task-title').value=''; document.getElementById('task-date').value=''; saveData(); renderAll(); }
+function toggleTask(id){ const t=data.tasks.find(x=>x.id===id); if(t){t.status=t.status==='done'?'todo':'done'; if(t.status==='done')t.progress=100; saveData(); renderAll();} }
+function deleteTask(id){ data.tasks=data.tasks.filter(t=>t.id!==id); saveData(); renderAll(); }
+function addPublication(){ const title=document.getElementById('pub-title').value.trim(); if(!title)return; data.publications.push({id:uid(),title,journal:document.getElementById('pub-journal').value.trim(),deadline:document.getElementById('pub-deadline').value,status:'draft',progress:0,priority:{},comments:[],files:[]}); document.getElementById('pub-title').value=''; document.getElementById('pub-journal').value=''; document.getElementById('pub-deadline').value=''; saveData(); renderAll(); }
+function updatePubStatus(id,status){ const p=data.publications.find(x=>x.id===id); if(p){p.status=status;saveData();renderAll();} }
+function updateArticleField(id,field,value){ const p=data.publications.find(x=>x.id===id); if(!p)return; p[field]=value; saveData(); renderAll(); }
+function openArticle(id){ openArticleId=id; renderPublications(); }
+function closeArticle(){ openArticleId=null; renderPublications(); }
+async function deletePublication(id){ const p=data.publications.find(x=>x.id===id); if(!p)return; if(!confirm(`Удалить статью «${p.title}»?`))return; if(p.files&&p.files.length){ for(const f of p.files){ try{ await sbDelete(f.id); }catch(e){} } } data.publications=data.publications.filter(x=>x.id!==id); if(openArticleId===id)openArticleId=null; saveData(); renderAll(); }
+async function uploadArticleFile(articleId,file){ const a=data.publications.find(x=>x.id===articleId); if(!a)return; if(!a.files)a.files=[]; const ext=(file.name.split('.').pop()||'bin').toLowerCase(); const path='articles/'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.'+ext; try{ await sbUpload(path,file); }catch(err){ alert('Ошибка загрузки: '+err.message); return; } a.files.push({id:path,filename:file.name,filesize:file.size,filetype:file.type,uploadedAt:new Date().toISOString()}); saveData(); renderAll(); }
+async function handleArticleFileUpload(e,articleId){ const file=e.target.files[0]; if(!file)return; await uploadArticleFile(articleId,file); e.target.value=''; }
+async function downloadArticleFile(articleId,fileId){ const a=data.publications.find(x=>x.id===articleId); const f=a?.files?.find(x=>x.id===fileId); if(!f)return; try{ const blob=await sbDownload(f.id); const url=URL.createObjectURL(blob); const el=document.createElement('a'); el.href=url; el.download=f.filename; el.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); }catch(err){ alert('Ошибка скачивания: '+err.message); } }
+async function deleteArticleFile(articleId,fileId){ const a=data.publications.find(x=>x.id===articleId); if(!a)return; if(!confirm('Удалить файл?'))return; try{ await sbDelete(fileId); }catch(e){} a.files=(a.files||[]).filter(f=>f.id!==fileId); saveData(); renderAll(); }
+async function addLiteratureWithFile(file){ const title=document.getElementById('lit-title').value.trim()||file.name; const authors=document.getElementById('lit-authors').value.trim(); const year=document.getElementById('lit-year').value.trim(); const ext=(file.name.split('.').pop()||'bin').toLowerCase(); const path='literature/'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.'+ext; try{ await sbUpload(path,file); }catch(err){ alert('Ошибка загрузки: '+err.message); return; } data.literature.push({id:uid(),title,authors,year,filePath:path,filename:file.name,filesize:file.size,filetype:file.type,hasFile:true,priority:{},comments:[]}); document.getElementById('lit-title').value=''; document.getElementById('lit-authors').value=''; document.getElementById('lit-year').value=''; saveData(); renderAll(); }
+function addLiteratureRef(){ const title=document.getElementById('lit-title').value.trim(); if(!title){alert('Введите название');return;} data.literature.push({id:uid(),title,authors:document.getElementById('lit-authors').value.trim(),year:document.getElementById('lit-year').value.trim(),hasFile:false,priority:{},comments:[]}); document.getElementById('lit-title').value=''; document.getElementById('lit-authors').value=''; document.getElementById('lit-year').value=''; saveData(); renderAll(); }
+async function downloadLitFile(id){ const item=data.literature.find(l=>l.id===id); if(!item||!item.hasFile)return; try{ const blob=await sbDownload(item.filePath||item.id); const url=URL.createObjectURL(blob); const el=document.createElement('a'); el.href=url; el.download=item.filename; el.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); }catch(err){ alert('Ошибка скачивания: '+err.message); } }
+async function deleteLiterature(id){ if(!confirm('Удалить источник?'))return; const item=data.literature.find(l=>l.id===id); data.literature=data.literature.filter(l=>l.id!==id); if(item&&item.hasFile){ try{ await sbDelete(item.filePath||item.id); }catch(e){} } saveData(); renderAll(); }
+function addMeeting(){ const summary=document.getElementById('meet-summary').value.trim(); if(!summary)return; data.meetings.push({id:uid(),summary,date:document.getElementById('meet-date').value}); document.getElementById('meet-summary').value=''; document.getElementById('meet-date').value=''; saveData(); renderAll(); }
+function deleteMeeting(id){ data.meetings=data.meetings.filter(m=>m.id!==id); saveData(); renderAll(); }
+
+function escapeHtml(str){ return String(str).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function formatDate(iso){ if(!iso)return ''; const [y,m,d]=iso.split('-'); return new Date(+y,+m-1,+d).toLocaleDateString('ru-RU',{day:'2-digit',month:'short',year:'numeric'}); }
+function formatDateShort(iso){ if(!iso)return ''; const d=new Date(iso); return d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit'})+' '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}); }
+function formatSize(b){ if(!b)return '0 Б'; if(b<1024)return b+' Б'; if(b<1048576)return (b/1024).toFixed(1)+' КБ'; return (b/1048576).toFixed(2)+' МБ'; }
+
+['h-title','h-student','h-advisor'].forEach(id=>{ const el=document.getElementById(id); el.addEventListener('blur',()=>{ const map={'h-title':'title','h-student':'student','h-advisor':'advisor'}; data.meta[map[id]]=el.textContent.trim(); saveData(); }); });
+['h-start','h-defense'].forEach(id=>{ document.getElementById(id).addEventListener('change',e=>{ data.meta[id==='h-start'?'startDate':'defenseDate']=e.target.value; saveData(); }); });
+document.querySelectorAll('.role-btn').forEach(btn=>btn.addEventListener('click',()=>{ data.meta.role=btn.dataset.role; saveData(); renderAll(); }));
+document.querySelectorAll('.tab').forEach(tab=>tab.addEventListener('click',()=>{ document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active')); document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active')); tab.classList.add('active'); document.getElementById(tab.dataset.tab).classList.add('active'); if(tab.dataset.tab!=='publications') openArticleId=null; }));
+document.getElementById('lit-file').addEventListener('change', async e=>{ const file=e.target.files[0]; if(!file)return; await addLiteratureWithFile(file); e.target.value=''; });
+
+// Старт: сначала подгружаем облако, потом рисуем
+setSync('syncing', 'Загрузка...');
+renderHeader(); renderStats(); renderTopPriorities(); renderDeadlines(); renderMilestones(); renderTasks(); renderPublications(); renderLiterature(); renderMeetings();
+fetchCloudData().then(()=>{
+  setInterval(async()=>{
+    if(isSyncing) return;
+    try{ const row=await sbGetRow(); if(row&&row.data&&JSON.stringify(row.data)!==JSON.stringify(data)){ data=normalizeData(row.data); saveLocal(); renderAll(); } }catch(e){}
+  }, 8000);
+});
+</script>
+</body>
+</html>
