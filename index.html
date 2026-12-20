@@ -616,7 +616,7 @@ footer svg.footer-mtn{display:block;width:100%;height:40px;opacity:.55;color:var
 
   <div id="history-modal" class="visits-modal" onclick="if(event.target===this)closeHistory()">
     <div class="visits-card">
-      <div class="visits-head"><h2>🕰 История изменений</h2><button class="danger" onclick="closeHistory()">×</button></div>
+      <div class="visits-head"><h2>🕰 История изменений <span style="font-size:11px;color:var(--muted);font-weight:400">— последние 5</span></h2><button class="danger" onclick="closeHistory()">×</button></div>
       <div class="visits-list" id="history-list"></div>
     </div>
   </div>
@@ -633,7 +633,7 @@ footer svg.footer-mtn{display:block;width:100%;height:40px;opacity:.55;color:var
 
   <footer>
     <svg class="footer-mtn" viewBox="0 0 1200 40" preserveAspectRatio="none"><path d="M0,40 L0,30 L80,15 L160,25 L240,8 L320,22 L400,12 L480,25 L560,5 L640,20 L720,10 L800,24 L880,12 L960,22 L1040,15 L1120,25 L1200,18 L1200,40 Z" fill="currentColor" opacity="0.3"/></svg>
-    Трекер диссертации · облако + цифровой рельеф 🏔 <span style="font-size:10px;opacity:.55">· v8</span>
+    Трекер диссертации · облако + цифровой рельеф 🏔 <span style="font-size:10px;opacity:.55">· v9</span>
   </footer>
 </div>
 
@@ -913,18 +913,23 @@ async function sbDelete(path){
 
 /* ---- Данные ---- */
 const STORAGE_KEY='phd-tracker-cloud-v1';
+/* ---- Автоочистка данных ---- */
+const HISTORY_LIMIT=5;        // в истории храним только последние 5 изменений
+const ACTIVITY_DAYS=14;       // журнал активности для сводки — 14 дней
+const ACTIVITY_LIMIT=300;     // ...и не более 300 записей
+const NOTIF_DAYS=30;          // уведомления старше 30 дней удаляются автоматически
 const uid=()=>'id_'+Math.random().toString(36).slice(2,10)+Date.now().toString(36);
 const PRIORITY_LEVELS=[null,'low','medium','high','critical'];
 const PRIORITY_LABELS={'null':'Без приоритета',low:'Низкий',medium:'Средний',high:'Высокий',critical:'Критично'};
 const PRIORITY_NUM={'null':0,low:1,medium:2,high:3,critical:4};
 const STATUS_ICONS={draft:'📝',submitted:'📮',under_review:'🔍',accepted:'✅',published:'💎',rejected:'❌'};
 
-function makeDefaultData(){ return { meta:{title:'Тема диссертации',student:'Имя аспиранта',advisor:'Имя руководителя',startDate:'2024-09-01',defenseDate:'2027-06-01',manualProgress:null}, milestones:[ {id:uid(),title:'Утверждение темы',status:'done',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Обзор литературы',status:'in_progress',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Методология',status:'todo',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Основное исследование',status:'todo',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Написание глав',status:'todo',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Публикации',status:'todo',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Предзащита',status:'todo',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Защита',status:'todo',date:'',description:'',priority:{},comments:[]} ], tasks:[], publications:[], literature:[], meetings:[], timeLogs:[], visits:[], notifications:[], defenseChecklist: defaultChecklist(), history:[] }; }
+function makeDefaultData(){ return { meta:{title:'Тема диссертации',student:'Имя аспиранта',advisor:'Имя руководителя',startDate:'2024-09-01',defenseDate:'2027-06-01',manualProgress:null}, milestones:[ {id:uid(),title:'Утверждение темы',status:'done',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Обзор литературы',status:'in_progress',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Методология',status:'todo',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Основное исследование',status:'todo',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Написание глав',status:'todo',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Публикации',status:'todo',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Предзащита',status:'todo',date:'',description:'',priority:{},comments:[]}, {id:uid(),title:'Защита',status:'todo',date:'',description:'',priority:{},comments:[]} ], tasks:[], publications:[], literature:[], meetings:[], timeLogs:[], visits:[], notifications:[], activity:[], defenseChecklist: defaultChecklist(), history:[] }; }
 function defaultChecklist(){ return ['Статьи ВАК (нужное количество)','Автореферат','Отзыв научного руководителя','Отзывы оппонентов','Заключение организации','Предзащита','Документы поданы в диссовет'].map(title=>({id:uid(),title,done:false})); }
 let data=loadLocalData(), openArticleId=null;
-let lastSnapshot=null, undoAction=null, undoFinalize=null, undoTimer=null, cloudStamp=null, baseJson=null, pendingRemote=null;
+let lastSnapshot=null, undoAction=null, undoFinalize=null, undoTimer=null, cloudStamp=null, baseJson=null, pendingRemote=null, notifShown=null;
 function loadLocalData(){ try{ const raw=localStorage.getItem(STORAGE_KEY); if(raw) return normalizeData(JSON.parse(raw)); }catch(e){} return makeDefaultData(); }
-function normalizeData(p){ if(!p||typeof p!=='object') return makeDefaultData(); if(!p.meta) p.meta=makeDefaultData().meta; if(p.meta) delete p.meta.role; if(p.meta && typeof p.meta.manualProgress!=='number') p.meta.manualProgress=null; ['milestones','tasks','publications','literature','meetings','timeLogs','visits','notifications','history'].forEach(k=>{ if(!Array.isArray(p[k])) p[k]=[]; }); p.notifications.forEach(n=>{ if(!n.readBy||typeof n.readBy!=='object') n.readBy={}; }); if(!Array.isArray(p.defenseChecklist)) p.defenseChecklist=defaultChecklist(); p.defenseChecklist.forEach(c=>{ if(!c.id) c.id=uid(); c.done=!!c.done; c.title=String(c.title||''); }); ['milestones','tasks','publications','literature'].forEach(k=>p[k].forEach(it=>{ if(!it.priority) it.priority={}; if('student' in it.priority) delete it.priority.student; if(!it.comments) it.comments=[]; })); p.milestones.forEach(m=>{ if(typeof m.description!=='string') m.description=''; if(typeof m.date!=='string') m.date=''; }); p.tasks.forEach(t=>{ if(t.progress==null) t.progress=0; if(!Array.isArray(t.subtasks)) t.subtasks=[]; t.subtasks.forEach(s=>{ if(!s.id) s.id=uid(); s.done=!!s.done; s.title=String(s.title||''); }); }); p.publications.forEach(x=>{ if(x.progress==null) x.progress=0; if(!x.files) x.files=[]; if(!Array.isArray(x.litIds)) x.litIds=[]; }); return p; }
+function normalizeData(p){ if(!p||typeof p!=='object') return makeDefaultData(); if(!p.meta) p.meta=makeDefaultData().meta; if(p.meta) delete p.meta.role; if(p.meta && typeof p.meta.manualProgress!=='number') p.meta.manualProgress=null; ['milestones','tasks','publications','literature','meetings','timeLogs','visits','notifications','history','activity'].forEach(k=>{ if(!Array.isArray(p[k])) p[k]=[]; }); if(!p.activity.length && p.notifications.length) p.activity=p.notifications.map(n=>({at:n.at, by:n.by, text:n.text})); p.notifications.forEach(n=>{ if(!n.readBy||typeof n.readBy!=='object') n.readBy={}; }); p.notifications=cleanNotifications(p.notifications); p.activity=cleanActivity(p.activity); p.history=p.history.slice(0,HISTORY_LIMIT); if(!Array.isArray(p.defenseChecklist)) p.defenseChecklist=defaultChecklist(); p.defenseChecklist.forEach(c=>{ if(!c.id) c.id=uid(); c.done=!!c.done; c.title=String(c.title||''); }); ['milestones','tasks','publications','literature'].forEach(k=>p[k].forEach(it=>{ if(!it.priority) it.priority={}; if('student' in it.priority) delete it.priority.student; if(!it.comments) it.comments=[]; })); p.milestones.forEach(m=>{ if(typeof m.description!=='string') m.description=''; if(typeof m.date!=='string') m.date=''; }); p.tasks.forEach(t=>{ if(t.progress==null) t.progress=0; if(!Array.isArray(t.subtasks)) t.subtasks=[]; t.subtasks.forEach(s=>{ if(!s.id) s.id=uid(); s.done=!!s.done; s.title=String(s.title||''); }); }); p.publications.forEach(x=>{ if(x.progress==null) x.progress=0; if(!x.files) x.files=[]; if(!Array.isArray(x.litIds)) x.litIds=[]; }); return p; }
 function saveLocal(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }catch(e){} lastSnapshot=historylessJson(); }
 
 const syncEl=document.getElementById('sync-status'), syncText=document.getElementById('sync-text');
@@ -1015,7 +1020,7 @@ function renderArticleFiles(a){ if(!a.files||!a.files.length) return `<div style
 
 function renderLiterature(){ const el=document.getElementById('lit-list'); if(!data.literature.length){el.innerHTML=emptyMountain('Пока нет источников');return;} el.innerHTML=data.literature.map(l=>`<div class="item"><div class="item-main"><div class="item-content"><div class="item-title">${escapeHtml(l.title)}</div><div class="item-meta">${l.authors?escapeHtml(l.authors):''}${l.year?' · '+l.year:''}</div>${litUsedIn(l.id)}${l.hasFile?`<div class="file-row"><span class="file-badge">📎 ${escapeHtml(l.filename)}</span><span class="file-size">${formatSize(l.filesize||0)}</span>${isCloudPath(l.filePath)?`<button class="small" onclick="downloadLitFile('${l.id}')">⬇ Скачать</button>`:`<span class="file-size">не в облаке</span><button class="small" onclick="reuploadLitFile('${l.id}')">⬆ Загрузить в облако</button>`}</div>`:''}</div><button class="danger" onclick="deleteLiterature('${l.id}')">×</button></div>${priorityRow('literature',l)}${renderComments(l,'literature')}</div>`).join(''); }
 function renderMeetings(){ const el=document.getElementById('meet-list'); if(!data.meetings.length){el.innerHTML=emptyMountain('Пока нет встреч');return;} const sorted=[...data.meetings].sort((a,b)=>(b.date||'').localeCompare(a.date||'')); el.innerHTML=sorted.map(m=>`<div class="item"><div class="item-main"><div class="item-content"><div class="item-title">${escapeHtml(m.summary)}</div><div class="item-meta">${m.date?formatDate(m.date):''}</div></div><button class="danger" onclick="deleteMeeting('${m.id}')">×</button></div></div>`).join(''); }
-function renderAll(){ renderHeader(); renderStats(); renderTopPriorities(); renderDeadlines(); renderMilestones(); renderTasks(); renderPublications(); renderLiterature(); renderMeetings(); renderTimeLogs(); renderChecklist(); renderTimeline(); renderWeekly(); updateNotifBadge(); const vm=document.getElementById('visits-modal'); if(vm&&vm.classList.contains('open')) renderVisits(); const nm=document.getElementById('notifs-modal'); if(nm&&nm.classList.contains('open')) renderNotifs(); lastSnapshot=historylessJson(); }
+function renderAll(){ renderHeader(); renderStats(); renderTopPriorities(); renderDeadlines(); renderMilestones(); renderTasks(); renderPublications(); renderLiterature(); renderMeetings(); renderTimeLogs(); renderChecklist(); renderTimeline(); renderWeekly(); updateNotifBadge(); const vm=document.getElementById('visits-modal'); if(vm&&vm.classList.contains('open')) renderVisits(); const nm=document.getElementById('notifs-modal'); if(nm&&nm.classList.contains('open')) renderNotifs(notifShown); lastSnapshot=historylessJson(); }
 
 function addMilestone(){ const title=document.getElementById('ms-title').value.trim(); if(!title)return; const descEl=document.getElementById('ms-desc'); data.milestones.push({id:uid(),title,status:'todo',date:document.getElementById('ms-date').value,description:descEl?descEl.value.trim():'',priority:{},comments:[]}); logActivity('Добавлен этап: «'+title+'»'); document.getElementById('ms-title').value=''; document.getElementById('ms-date').value=''; if(descEl)descEl.value=''; saveData(); renderAll(); }
 function updateMilestoneStatus(id,status){ const m=data.milestones.find(x=>x.id===id); if(m){m.status=status; const lbl=({todo:'не начат',in_progress:'в работе',done:'готово'})[status]||status; logActivity('Этап «'+m.title+'»: статус — '+lbl); saveData();renderAll();} }
@@ -1121,28 +1126,67 @@ function recordVisit(){ if(visitRecorded || !SESSION) return; visitRecorded=true
 }
 
 /* ---- Уведомления об активных действиях ---- */
+function cleanActivity(list){
+  const cutoff=Date.now()-ACTIVITY_DAYS*86400000;
+  return (list||[]).filter(a=>new Date(a.at||0).getTime()>=cutoff).slice(0,ACTIVITY_LIMIT);
+}
+function cleanNotifications(list){
+  const cutoff=Date.now()-NOTIF_DAYS*86400000;
+  return (list||[]).filter(n=>{
+    const rb=n.readBy||{};
+    if(rb.student && rb.advisor) return false;            // прочитано обоими — удаляем
+    if(new Date(n.at||0).getTime()<cutoff) return false;   // старше 30 дней — удаляем
+    return true;
+  }).slice(0,100);
+}
+function pruneNotifications(){
+  if(!Array.isArray(data.notifications)) return false;
+  const before=data.notifications.length;
+  data.notifications=cleanNotifications(data.notifications);
+  return data.notifications.length!==before;
+}
+function notifUnread(n){ return !!(CURRENT_ROLE && !(n.readBy && n.readBy[CURRENT_ROLE])); }
 function logActivity(text){
   if(!SESSION || !CURRENT_ROLE) return;
+  const msg=String(text||''), now=new Date().toISOString();
   if(!Array.isArray(data.notifications)) data.notifications=[];
   const other = CURRENT_ROLE==='student' ? 'advisor' : 'student';
   const readBy = {}; readBy[CURRENT_ROLE]=true; readBy[other]=false;
-  data.notifications.unshift({id:uid(), by:CURRENT_ROLE, text:String(text||''), at:new Date().toISOString(), readBy});
-  if(data.notifications.length>100) data.notifications=data.notifications.slice(0,100);
+  data.notifications.unshift({id:uid(), by:CURRENT_ROLE, text:msg, at:now, readBy});
+  data.notifications=cleanNotifications(data.notifications);
+  // Компактный журнал активности для сводки за неделю: уведомления удаляются после прочтения,
+  // а сводке нужны события за 7 дней — храним только 14 дней и не больше 300 записей.
+  if(!Array.isArray(data.activity)) data.activity=[];
+  data.activity.unshift({at:now, by:CURRENT_ROLE, text:msg});
+  data.activity=cleanActivity(data.activity);
+  // История: только последние 5 изменений, остальные автоматически удаляются
   if(!Array.isArray(data.history)) data.history=[];
   if(typeof lastSnapshot==='string'){
-    data.history.unshift({id:uid(), at:new Date().toISOString(), by:CURRENT_ROLE, text:String(text||''), snap:lastSnapshot});
-    if(data.history.length>10) data.history=data.history.slice(0,10);
+    data.history.unshift({id:uid(), at:now, by:CURRENT_ROLE, text:msg, snap:lastSnapshot});
+    if(data.history.length>HISTORY_LIMIT) data.history=data.history.slice(0,HISTORY_LIMIT);
   }
 }
-function unreadNotifs(){ return (data.notifications||[]).filter(n=>CURRENT_ROLE && !(n.readBy&&n.readBy[CURRENT_ROLE])).length; }
+function unreadNotifs(){ return (data.notifications||[]).filter(notifUnread).length; }
 function updateNotifBadge(){ const b=document.getElementById('notif-badge'), btn=document.getElementById('notif-btn'); if(!b||!btn) return; const n=unreadNotifs(); b.style.display=n?'':'none'; b.textContent=n>99?'99+':String(n); btn.classList.toggle('has-unread', n>0); }
-function renderNotifs(){ const el=document.getElementById('notifs-list'); if(!el) return;
-  const list=[...(data.notifications||[])].sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).slice(0,30);
-  if(!list.length){ el.innerHTML='<div class="empty-mountain">Пока нет событий</div>'; return; }
-  el.innerHTML=list.map(n=>{ const icon=n.by==='advisor'?'🎓':'👤'; const unread=CURRENT_ROLE && !(n.readBy&&n.readBy[CURRENT_ROLE]); return `<div class="notif-item${unread?' unread':''}"><span class="notif-icon">${icon}</span><div class="notif-body"><div class="notif-text">${escapeHtml(n.text||'')}</div><div class="notif-time">${formatDateTime(n.at)}</div></div></div>`; }).join('');
+function renderNotifs(listOverride){ const el=document.getElementById('notifs-list'); if(!el) return;
+  const src=Array.isArray(listOverride)?listOverride:(data.notifications||[]).filter(notifUnread);
+  const list=[...src].sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).slice(0,30);
+  if(!list.length){ el.innerHTML='<div class="empty-mountain">Новых уведомлений нет</div>'; return; }
+  el.innerHTML=list.map(n=>{ const icon=n.by==='advisor'?'🎓':'👤'; const unread=notifUnread(n); return `<div class="notif-item${unread?' unread':''}"><span class="notif-icon">${icon}</span><div class="notif-body"><div class="notif-text">${escapeHtml(n.text||'')}</div><div class="notif-time">${formatDateTime(n.at)}</div></div></div>`; }).join('');
 }
-function openNotifs(){ renderNotifs(); let changed=false; (data.notifications||[]).forEach(n=>{ if(!n.readBy) n.readBy={}; if(CURRENT_ROLE && !n.readBy[CURRENT_ROLE]){ n.readBy[CURRENT_ROLE]=true; changed=true; } }); if(changed){ saveData(); updateNotifBadge(); } const m=document.getElementById('notifs-modal'); if(m) m.classList.add('open'); }
-function closeNotifs(){ const m=document.getElementById('notifs-modal'); if(m) m.classList.remove('open'); }
+function openNotifs(){
+  // В диалоге показываем только непрочитанные для текущей роли
+  const list=(data.notifications||[]).filter(notifUnread).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).slice(0,30);
+  let changed=false;
+  (data.notifications||[]).forEach(n=>{ if(!n.readBy) n.readBy={}; if(CURRENT_ROLE && !n.readBy[CURRENT_ROLE]){ n.readBy[CURRENT_ROLE]=true; changed=true; } });
+  // Прочитанные обоими участниками и устаревшие — удаляем из данных (автоочистка БД)
+  const pruned=pruneNotifications();
+  if(changed||pruned){ saveData(); updateNotifBadge(); }
+  notifShown=list; // показать в этом открытии то, что только что прочитано
+  renderNotifs(list);
+  const m=document.getElementById('notifs-modal'); if(m) m.classList.add('open');
+}
+function closeNotifs(){ notifShown=null; const m=document.getElementById('notifs-modal'); if(m) m.classList.remove('open'); }
 function formatDateTime(iso){ if(!iso) return ''; const d=new Date(iso); if(isNaN(d)) return ''; return d.toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}); }
 function renderVisits(){ const el=document.getElementById('visits-list'); if(!el) return;
   const list=[...(data.visits||[])].sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).slice(0,5);
@@ -1363,7 +1407,7 @@ function addMilestoneTemplate(){
 /* ================= Сводка за неделю ================= */
 function weeklySummaryText(days){
   const D=days||7; const now=Date.now(); const since=now-D*86400000;
-  const evs=(data.notifications||[]).filter(n=>n.by==='student' && new Date(n.at||0).getTime()>=since);
+  const src=(Array.isArray(data.activity)&&data.activity.length)?data.activity:(data.notifications||[]); const evs=src.filter(n=>n.by==='student' && new Date(n.at||0).getTime()>=since);
   const cnt=re=>evs.filter(n=>re.test(n.text||'')).length;
   const addedMs=cnt(/^Добавлен этап/), closedMs=cnt(/статус — готово/), addedTasks=cnt(/^Добавлена задача/), doneTasks=cnt(/^Задача выполнена/), addedPubs=cnt(/^Создана статья/), statuses=evs.filter(n=>/статус/i.test(n.text||'') && !/статус — готово/.test(n.text||'')).length, addedLit=cnt(/^Добавлен источник/), files=evs.filter(n=>/файл/i.test(n.text||'') && !/удал/i.test(n.text||'')).length, addedMeetings=cnt(/^Добавлена встреча/), comments=cnt(/^Комментарий/);
   const sinceKey=dateKey(new Date(since));
@@ -1436,7 +1480,7 @@ function openHistory(){ renderHistory(); const m=document.getElementById('histor
 function closeHistory(){ const m=document.getElementById('history-modal'); if(m) m.classList.remove('open'); }
 function renderHistory(){
   const el=document.getElementById('history-list'); if(!el) return;
-  const list=(data.history||[]).slice(0,30);
+  const list=(data.history||[]).slice(0, HISTORY_LIMIT);
   if(!list.length){ el.innerHTML='<div class="empty-mountain">Пока нет истории изменений</div>'; return; }
   el.innerHTML=list.map(h=>`<div class="hist-item"><span>${h.by==='advisor'?'🎓':'👤'}</span><div class="hist-body"><div class="hist-text">${escapeHtml(h.text||'')}</div><div class="hist-time">${formatDateTime(h.at)}</div></div><button class="hist-rollback" onclick="rollbackHistory('${h.id}')">↩ Откатить</button></div>`).join('');
 }
