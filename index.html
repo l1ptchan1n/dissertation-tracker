@@ -486,7 +486,7 @@ function showApp(){
 function startPolling(){
   stopPolling();
   pollTimer = setInterval(async () => {
-    if(isSyncing || !SESSION) return;
+    if(isSyncing || saveTimer || uploadBusy || !SESSION) return;
     try{
       const row = await sbGetRow();
       if(row && row.data && JSON.stringify(row.data) !== JSON.stringify(data)){ data = normalizeData(row.data); saveLocal(); renderAll(); }
@@ -562,11 +562,41 @@ async function sbGetRow(){
 async function sbUpsertRow(payload){
   await sbFetch('tracker', { method:'POST', headers:{ 'Prefer':'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ id:'main', data: payload, updated_at: new Date().toISOString() }) });
 }
+let uploadBusy = 0;
 async function sbUpload(path, file){
   const url = SUPABASE_URL + '/storage/v1/object/' + SUPABASE_BUCKET + '/' + path;
-  const resp = await fetch(url, { method:'POST', headers:{ 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + await ensureToken(), 'x-upsert': 'true', 'Content-Type': file.type || 'application/octet-stream' }, body: file });
-  if(!resp.ok){ const txt = await resp.text(); throw new Error('Storage ' + resp.status + ': ' + txt); }
-  return path;
+  const tok = await ensureToken();
+  const ct = file.type || 'application/octet-stream';
+  // Файл всегда получает новый уникальный путь, поэтому upsert не обязателен.
+  // Пробуем: с x-upsert и без, с исходным Content-Type и с octet-stream.
+  const variants = [
+    { 'x-upsert':'true', 'Content-Type': ct },
+    { 'Content-Type': ct },
+    { 'x-upsert':'true', 'Content-Type': 'application/octet-stream' },
+    { 'Content-Type': 'application/octet-stream' }
+  ];
+  let lastErr = null;
+  uploadBusy++;
+  try{
+    for(const extra of variants){
+      let resp;
+      try{
+        resp = await fetch(url, { method:'POST', headers:{ 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + tok, ...extra }, body: file });
+      }catch(e){ lastErr = new Error('Сеть: ' + e.message); continue; }
+      if(resp.ok) return path;
+      let detail = '';
+      try{
+        const t = await resp.text();
+        try{ const j = JSON.parse(t); detail = j.message || j.error || t; }catch(e){ detail = t; }
+      }catch(e){}
+      lastErr = new Error('Storage ' + resp.status + (detail ? ': ' + detail : ''));
+      const low = String(detail).toLowerCase();
+      const retry = resp.status === 400 || resp.status === 403 || resp.status === 409 || resp.status === 415
+        || low.includes('mime') || low.includes('upsert') || low.includes('row-level') || low.includes('already exists') || low.includes('duplicate');
+      if(!retry) break;
+    }
+    throw lastErr || new Error('Storage: неизвестная ошибка');
+  } finally { uploadBusy--; }
 }
 async function sbDownload(path){
   const tok = await ensureToken();
@@ -672,7 +702,7 @@ async function pushToCloud(silent){
   catch(err){ console.error('Ошибка сохранения в облако:', err); setSync('err','Ошибка сохранения'); }
   finally{ isSyncing=false; }
 }
-function saveData(){ if(!SESSION) return; saveLocal(); if(saveTimer) clearTimeout(saveTimer); setSync('syncing','Сохранение...'); saveTimer=setTimeout(()=>pushToCloud(false), 500); }
+function saveData(){ if(!SESSION) return; saveLocal(); if(saveTimer) clearTimeout(saveTimer); setSync('syncing','Сохранение...'); saveTimer=setTimeout(()=>{ saveTimer=null; pushToCloud(false); }, 500); }
 
 // Кнопка "Обновить из облака": сбрасывает локальный кэш и тянет данные заново
 async function forceCloudReload(){
