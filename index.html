@@ -124,7 +124,7 @@ button.small{font-size:13px;padding:6px 12px}
 
 .priority-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .priority-btn{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;font-size:12px;font-weight:500;background:rgba(10,16,24,0.75);color:var(--muted);border:1px solid var(--border);border-radius:999px;cursor:pointer;transition:all .15s;font-family:inherit}
-.priority-btn:hover{background:var(--card2);color:var(--text)}
+.priority-btn:hover{background:var(--card2);color:var(--text)} select.priority-btn{display:inline-block;cursor:pointer;padding-right:8px} select.priority-btn option{color:#1a222c;background:#fff}
 .priority-btn.level-low{color:#c4b8a8;border-color:#6b5f4a}
 .priority-btn.level-medium{color:#d4a574;border-color:#8a6f45}
 .priority-btn.level-high{color:#d99b6f;border-color:#a55e3c}
@@ -633,7 +633,7 @@ footer svg.footer-mtn{display:block;width:100%;height:40px;opacity:.55;color:var
 
   <footer>
     <svg class="footer-mtn" viewBox="0 0 1200 40" preserveAspectRatio="none"><path d="M0,40 L0,30 L80,15 L160,25 L240,8 L320,22 L400,12 L480,25 L560,5 L640,20 L720,10 L800,24 L880,12 L960,22 L1040,15 L1120,25 L1200,18 L1200,40 Z" fill="currentColor" opacity="0.3"/></svg>
-    Трекер диссертации · облако + цифровой рельеф 🏔 <span style="font-size:10px;opacity:.55">· v10</span>
+    Трекер диссертации · облако + цифровой рельеф 🏔 <span style="font-size:10px;opacity:.55">· v11</span>
   </footer>
 </div>
 
@@ -992,9 +992,21 @@ function priorityIcon(level, small){ const w=small?16:22,h=small?9:12,vb=small?'
   return `<svg viewBox="${vb}" width="${w}" height="${h}" style="display:inline-block;vertical-align:middle">${inner}</svg>`; }
 function priorityLabel(level){ return PRIORITY_LABELS[level]||PRIORITY_LABELS['null']; }
 function combinedPriority(item){ return PRIORITY_NUM[item.priority?.advisor||'null']||0; }
-function cyclePriority(type,id){ if(CURRENT_ROLE!=='advisor') return; const item=data[type].find(x=>x.id===id); if(!item)return; if(!item.priority)item.priority={}; const cur=item.priority.advisor||null; const idx=PRIORITY_LEVELS.indexOf(cur); item.priority.advisor=PRIORITY_LEVELS[(idx+1)%PRIORITY_LEVELS.length]; logActivity('Приоритет — '+(({milestones:'этап',tasks:'задача',publications:'статья',literature:'источник'})[type]||'запись')+' «'+(item.title||'')+'»: '+priorityLabel(item.priority.advisor)); saveData(); renderAll(); }
+function setPriority(type,id,level){
+  if(CURRENT_ROLE!=='advisor') return;
+  const item=data[type].find(x=>x.id===id); if(!item) return;
+  if(!item.priority) item.priority={};
+  const next = PRIORITY_LEVELS.indexOf(level)>=0 ? level : null;
+  const cur = item.priority.advisor||null;
+  if(cur===next) return;                                  // тот же уровень — ничего не меняем и не уведомляем
+  item.priority.advisor=next;
+  logActivity('Приоритет — '+(({milestones:'этап',tasks:'задача',publications:'статья',literature:'источник'})[type]||'запись')+' «'+(item.title||'')+'»: '+priorityLabel(next), {key:'priority:'+type+':'+id});
+  saveData(); renderAll();
+}
+function cyclePriority(type,id){ if(CURRENT_ROLE!=='advisor') return; const item=data[type].find(x=>x.id===id); if(!item)return; if(!item.priority)item.priority={}; const cur=item.priority.advisor||null; const idx=PRIORITY_LEVELS.indexOf(cur); setPriority(type,id,PRIORITY_LEVELS[(idx+1)%PRIORITY_LEVELS.length]); }
 function priorityRow(type,item){ const adv=item.priority?.advisor||null;
-  if(CURRENT_ROLE==='advisor'){ return `<div class="priority-row"><button class="priority-btn level-${adv||'none'}" onclick="event.stopPropagation();cyclePriority('${type}','${item.id}')" title="Приоритет — клик для смены">${priorityIcon(adv)} <span>${priorityLabel(adv)}</span></button></div>`; }
+  if(CURRENT_ROLE==='advisor'){ const opts=PRIORITY_LEVELS.map(l=>`<option value="${l||''}" ${((adv||null)===(l||null))?'selected':''}>${priorityLabel(l)}</option>`).join('');
+    return `<div class="priority-row"><select class="priority-btn level-${adv||'none'}" onclick="event.stopPropagation()" onchange="event.stopPropagation();setPriority('${type}','${item.id}',this.value)" title="Приоритет — выберите уровень">${opts}</select></div>`; }
   return `<div class="priority-row"><span class="priority-other level-${adv||'none'}" title="Приоритет выставляет руководитель">🎓 ${priorityIcon(adv,true)} ${priorityLabel(adv)}</span></div>`; }
 
 /* ---- Рендер ---- */
@@ -1174,26 +1186,39 @@ function pruneNotifications(){
   return data.notifications.length!==before;
 }
 function notifUnread(n){ return !!(CURRENT_ROLE && !(n.readBy && n.readBy[CURRENT_ROLE])); }
-function logActivity(text){
+function logActivity(text, opts){
   if(!SESSION || !CURRENT_ROLE) return;
   const msg=String(text||''), now=new Date().toISOString();
-  if(!Array.isArray(data.notifications)) data.notifications=[];
+  const key=(opts && opts.key) || null;
   const other = CURRENT_ROLE==='student' ? 'advisor' : 'student';
   const readBy = {}; readBy[CURRENT_ROLE]=true; readBy[other]=false;
-  data.notifications.unshift({id:uid(), by:CURRENT_ROLE, text:msg, at:now, readBy});
+  if(!Array.isArray(data.notifications)) data.notifications=[];
+  // Повторные изменения одного и того же объекта (например, приоритета) не копятся:
+  // если прошлое уведомление ещё не прочитано вторым участником — заменяем его на актуальное.
+  let mergedNotif=false;
+  if(key){
+    const ex=data.notifications.find(n=>n && n.key===key && n.by===CURRENT_ROLE && !(n.readBy && n.readBy[other]));
+    if(ex){ ex.text=msg; ex.at=now; ex.readBy=readBy; mergedNotif=true; }
+  }
+  if(!mergedNotif) data.notifications.unshift({id:uid(), by:CURRENT_ROLE, text:msg, at:now, readBy, key:key||undefined});
   data.notifications=cleanNotifications(data.notifications);
   // Компактный журнал активности для сводки за неделю: уведомления удаляются после прочтения,
   // а сводке нужны события за 7 дней — храним только 14 дней и не больше 300 записей.
   if(!Array.isArray(data.activity)) data.activity=[];
-  data.activity.unshift({at:now, by:CURRENT_ROLE, text:msg});
+  const topAct=data.activity[0];
+  if(key && topAct && topAct.key===key && topAct.by===CURRENT_ROLE && new Date(topAct.at||0).getTime() >= Date.now()-30*60*1000){ topAct.at=now; topAct.text=msg; }
+  else data.activity.unshift({at:now, by:CURRENT_ROLE, text:msg, key:key||undefined});
   data.activity=cleanActivity(data.activity);
   // История: только последние 5 изменений, остальные автоматически удаляются
   if(!Array.isArray(data.history)) data.history=[];
   if(typeof lastSnapshot==='string'){
-    data.history.unshift({id:uid(), at:now, by:CURRENT_ROLE, text:msg, snap:lastSnapshot});
+    const topH=data.history[0];
+    if(key && topH && topH.key===key && topH.by===CURRENT_ROLE){ topH.text=msg; topH.at=now; }   // оставляем снимок до первого изменения серии
+    else data.history.unshift({id:uid(), at:now, by:CURRENT_ROLE, text:msg, snap:lastSnapshot, key:key||undefined});
     if(data.history.length>HISTORY_LIMIT) data.history=data.history.slice(0,HISTORY_LIMIT);
   }
 }
+
 function unreadNotifs(){ return (data.notifications||[]).filter(notifUnread).length; }
 function updateNotifBadge(){ const b=document.getElementById('notif-badge'), btn=document.getElementById('notif-btn'); if(!b||!btn) return; const n=unreadNotifs(); b.style.display=n?'':'none'; b.textContent=n>99?'99+':String(n); btn.classList.toggle('has-unread', n>0); }
 function renderNotifs(listOverride){ const el=document.getElementById('notifs-list'); if(!el) return;
